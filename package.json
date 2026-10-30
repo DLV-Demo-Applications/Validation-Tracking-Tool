@@ -7,11 +7,14 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "concurrently -k -n api,web \"node --watch server/index.js\" \"vite --host 127.0.0.1\"",
+    "dev": "concurrently -k -n api,web \"node --watch server/startServer.js\" \"vite --host 127.0.0.1\"",
     "build": "vite build",
-    "start": "node server/index.js",
+    "start": "node server/startServer.js",
     "test": "node --test tests/*.test.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:postgres": "node tests/run-postgres.js api",
+    "test:e2e:postgres": "node tests/run-postgres.js browser",
+    "migrate:postgres": "node server/migrateSqliteToPostgres.js"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.2.0",
@@ -21,6 +24,8 @@
     "lucide-react": "^0.468.0",
     "mongodb": "^6.21.0",
     "multer": "^2.0.2",
+    "mysql2": "^3.24.6",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

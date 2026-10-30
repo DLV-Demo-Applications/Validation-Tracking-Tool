@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, ShieldCheck, X } from 'lucide-react';
-import { api } from './api.js';
-import { defaultSettings } from '../shared/schema.js';
+import { api } from './apiClient.js';
+import { defaultSettings } from '../shared/recordSchema.js';
 import RecordForm from './RecordForm.jsx';
 import RecordsList from './RecordsList.jsx';
 
-export default function App() {
+export default function ValidationApp() {
   const [records, setRecords] = useState([]);
   const [nextNumber, setNextNumber] = useState(null);
   const [settings, setSettings] = useState(defaultSettings);
+  const [database, setDatabase] = useState('SQLite');
   const [record, setRecord] = useState(null);
   const [formKey, setFormKey] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
@@ -20,10 +21,11 @@ export default function App() {
   const editor = useRef(null);
 
   async function refresh() {
-    const [data, choices, numbering] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number')]);
+    const [data, choices, numbering, health] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number'), api('/health')]);
     setRecords(data);
     setSettings(choices);
     setNextNumber(numbering.nextNumber);
+    setDatabase(health.database);
     setLoadError('');
   }
 
@@ -94,7 +96,7 @@ export default function App() {
         <span className="app-icon"><ClipboardList size={23} /></span>
         <div><h1>Validation Tool</h1><p>Fill in what you know. Save. Export to Excel.</p></div>
       </div>
-      <span className="local-label"><ShieldCheck size={15} aria-hidden="true" />Saved on this computer</span>
+      <span className="local-label"><ShieldCheck size={15} aria-hidden="true" />{database === 'PostgreSQL' ? 'Connected to PostgreSQL' : 'Saved on this computer'}</span>
     </header>
     <main>
       {loadError && <div className="message error" role="alert">

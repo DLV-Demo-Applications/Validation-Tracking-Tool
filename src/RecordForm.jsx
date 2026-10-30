@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, LoaderCircle, Paperclip, PencilLine, Plus, Upload, X } from 'lucide-react';
-import { api } from './api.js';
-import { columns, emptyRecord } from '../shared/schema.js';
+import { api } from './apiClient.js';
+import { columns, emptyRecord } from '../shared/recordSchema.js';
 
 const DRAFT_KEY = 'validation-studio-new-draft';
 const detailFields = ['reportedDate', 'closureDate', 'category', 'featureDecision', 'remarks', 'featureSuggestion'];

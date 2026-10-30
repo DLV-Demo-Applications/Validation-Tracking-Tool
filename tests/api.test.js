@@ -6,21 +6,35 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import request from 'supertest';
 import ExcelJS from 'exceljs';
-import { createApp } from '../server/app.js';
+import { createApp } from '../server/httpApp.js';
+import { createPostgresDatabase } from '../server/postgresDatabase.js';
+import { createPostgresFixture } from './postgres-fixture.js';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'validation-studio-api-'));
 const template = path.resolve('Validation_Discussed_Template.xlsx');
 const hash = () => createHash('sha256').update(readFileSync(template)).digest('hex');
 const originalHash = hash();
-let app, store;
-before(() => { ({ app, store } = createApp({ dataDir: directory })); });
-after(() => { store.db.close(); rmSync(directory, { recursive: true, force: true }); assert.equal(hash(), originalHash, 'Original workbook must never change'); });
+let app, store, fixture;
+async function openApp() {
+  const postgres = fixture ? await createPostgresDatabase(fixture.options) : undefined;
+  ({ app, store } = createApp({ dataDir: directory, store: postgres }));
+}
+before(async () => {
+  if (process.env.TEST_DATABASE === 'postgres') fixture = await createPostgresFixture();
+  await openApp();
+});
+after(async () => {
+  if (store) await store.close();
+  if (fixture) await fixture.close();
+  rmSync(directory, { recursive: true, force: true });
+  assert.equal(hash(), originalHash, 'Original workbook must never change');
+});
 const agent = () => request(app);
 const binary = (res, callback) => { const chunks = []; res.on('data', (chunk) => chunks.push(chunk)); res.on('end', () => callback(null, Buffer.concat(chunks))); };
 
 test('health endpoint and editable dropdown settings', async () => {
   const health = await agent().get('/api/health').expect(200);
-  assert.equal(health.body.database, 'SQLite');
+  assert.equal(health.body.database, fixture ? 'PostgreSQL' : 'SQLite');
   const settings = (await agent().get('/api/settings').expect(200)).body;
   assert.equal(settings.application, undefined);
   assert.equal(settings.source, undefined);
@@ -71,8 +85,8 @@ test('SR numbers can be saved and edited independently of record IDs', async () 
 });
 
 test('legacy application and tester choices do not restrict free text; source is no longer active', async () => {
-  const settings = store.settings();
-  store.saveSettings({ ...settings, application: ['Old application'], testedBy: ['Old tester'], source: ['Old source'] });
+  const settings = await store.settings();
+  await store.saveSettings({ ...settings, application: ['Old application'], testedBy: ['Old tester'], source: ['Old source'] });
   const current = (await agent().get('/api/settings').expect(200)).body;
   assert.equal(current.application, undefined);
   assert.equal(current.source, undefined);
@@ -86,7 +100,7 @@ test('legacy application and tester choices do not restrict free text; source is
   const updated = (await agent().put(`/api/records/${record.id}`).send({ ...record, testedBy: 'Another tester' }).expect(200)).body;
   assert.equal(updated.testedBy, 'Another tester');
   await agent().delete(`/api/records/${record.id}`).send({ version: updated.version }).expect(204);
-  store.saveSettings(settings);
+  await store.saveSettings(settings);
 });
 
 test('all fields are optional; blank records can be created, updated, and deleted', async () => {
@@ -138,7 +152,7 @@ test('export preserves template headers, records, and original workbook', async 
   const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(result.body);
   const sheet = workbook.worksheets[0];
   assert.equal(sheet.getCell('A1').text, 'SR No');
-  assert.equal(sheet.getCell('A2').value, record.id);
+  assert.equal(sheet.getCell('A2').value, record.srNumber);
   assert.equal(sheet.getCell('M1').text, 'suggestion to Feature');
   assert.equal(sheet.getCell('B2').text, 'PCR-042');
   assert.equal(sheet.getCell('C2').text, 'Customer Portal');
@@ -178,17 +192,25 @@ test('Excel preview and atomic import handle dates, optional values and new drop
   await agent().post('/api/import/confirm').send({ records: preview.records.map((row) => row.data) }).expect(201);
   const settings = (await agent().get('/api/settings')).body;
   assert.equal(settings.application, undefined); assert.equal(settings.source, undefined);
-  assert.ok(store.list().some((record) => record.application === 'New Application'));
-  assert.ok(store.list().some((record) => record.testedBy === 'New imported tester'));
+  assert.ok((await store.list()).some((record) => record.application === 'New Application'));
+  assert.ok((await store.list()).some((record) => record.testedBy === 'New imported tester'));
 });
 
 test('records and dropdowns survive closing and reopening the database', async () => {
-  const before = store.list();
-  const nextNumber = store.nextRecordNumber();
-  store.db.close();
-  ({ app, store } = createApp({ dataDir: directory }));
-  assert.deepEqual(store.list(), before);
+  const before = await store.list();
+  const nextNumber = await store.nextRecordNumber();
+  await store.close();
+  await openApp();
+  assert.deepEqual(await store.list(), before);
   assert.equal((await agent().get('/api/records/next-number')).body.nextNumber, nextNumber);
-  assert.ok(store.list().some((record) => record.testedBy === 'Alex Taylor'));
-  assert.equal(store.settings().testedBy, undefined);
+  assert.ok((await store.list()).some((record) => record.testedBy === 'Alex Taylor'));
+  assert.equal((await store.settings()).testedBy, undefined);
+});
+
+test('oversized evidence remains an upload validation error on either database', async () => {
+  const record = (await request(app).post('/api/records').send({}).expect(201)).body;
+  const result = await request(app).post(`/api/records/${record.id}/attachments`)
+    .attach('files', Buffer.alloc(10 * 1024 * 1024 + 1), 'oversized.txt').expect(400);
+  assert.match(result.body.error, /too large/i);
+  assert.deepEqual((await store.get(record.id)).attachments, []);
 });

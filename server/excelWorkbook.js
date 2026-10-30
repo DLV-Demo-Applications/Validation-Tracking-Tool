@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { columns, emptyRecord } from '../shared/schema.js';
+import { columns, emptyRecord } from '../shared/recordSchema.js';
 
 const normalize = (text) => String(text ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const textOf = (cell) => {
