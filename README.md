@@ -31,6 +31,10 @@ A local JavaScript application that replaces manual entry in **Validation_Discus
 
 The **structure, wireframe, API routes, and template mapping** are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Deploy on Render / fix API 404 errors
+
+Use a **Node Web Service**, not a Static Site. Express serves both the built frontend and `/api`; publishing `dist` alone cannot run these APIs. The root [render.yaml](render.yaml) prepares a free, password-protected demo using hosted PostgreSQL, with evidence uploads disabled to avoid losing files on Render's ephemeral filesystem. See [docs/RENDER.md](docs/RENDER.md) for dashboard setup, environment variables, and verification. Render's free PostgreSQL expires after 30 days; this is not a production hosting plan.
+
 ## Run
 
 Requires Node.js 24 or newer. Dependencies and a production build have already been prepared in this workspace.
@@ -79,9 +83,9 @@ The original template includes guidance in row 2 and auxiliary notes in later ro
 
 Without PostgreSQL configuration, the application creates `data/validation.sqlite` and `data/uploads/` on first run. They are excluded from Git. To make a complete SQLite backup, **stop the application first**, then copy the entire `data` directory, including any SQLite WAL/SHM files if present. Restore while the app is stopped. With PostgreSQL, back up the database using your provider or `pg_dump`, and separately back up `DATA_DIR/uploads`. Excel exports are reports, not a full database/evidence backup.
 
-This version is deliberately a **trusted local prototype without login**, matching the selected access mode. It binds to `127.0.0.1` and rejects non-local hostnames/cross-origin browser access. Colleagues on other computers cannot connect to it yet. Browser tabs on the same machine share saved server data; reload to pick up changes from another tab. Record version checks prevent silent overwrites, but settings use last-save-wins behavior. Evidence-list changes are not versioned.
+Local mode is a **trusted local prototype without login**. It binds to `127.0.0.1` and rejects non-local hostnames/cross-origin browser access. Render mode instead binds to `0.0.0.0`, requires HTTPS and shared Basic authentication, restricts hostnames/origins, and disables evidence files. Browser tabs share saved server data; reload to pick up changes from another tab. Record version checks prevent silent overwrites, but settings use last-save-wins behavior. Evidence-list changes are not versioned.
 
-**Do not expose it directly on a network or the internet.** A shared team deployment needs decisions about hosting and identity, followed by authentication/authorization, HTTPS, hardened headers, upload scanning, rate limits, pagination at the API, and an operational backup policy. No sensitive production data should be used in an unsecured prototype.
+**Do not expose local mode directly on a network or the internet.** The protected Render demo is not a production identity system. A production team deployment still needs per-user authentication/authorization, upload scanning if files are enabled, stronger rate limits, API pagination, and an operational backup policy. No sensitive production data should be used in the demo.
 
 New-record drafts use browser localStorage and may contain your form text until saved or browser storage is cleared. Uploaded files are served as downloads, but are not malware-scanned. Import accepts `.xlsx` files up to 5 MB / 5,000 rows, with headers from the original template or an export. Use only trusted workbooks/files.
 

@@ -10,6 +10,8 @@ export default function ValidationApp() {
   const [nextNumber, setNextNumber] = useState(null);
   const [settings, setSettings] = useState(defaultSettings);
   const [database, setDatabase] = useState('SQLite');
+  const [uploadsEnabled, setUploadsEnabled] = useState(false);
+  const [hosted, setHosted] = useState(false);
   const [record, setRecord] = useState(null);
   const [formKey, setFormKey] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
@@ -26,6 +28,8 @@ export default function ValidationApp() {
     setSettings(choices);
     setNextNumber(numbering.nextNumber);
     setDatabase(health.database);
+    setUploadsEnabled(health.uploadsEnabled !== false);
+    setHosted(health.mode === 'protected demo');
     setLoadError('');
   }
 
@@ -119,6 +123,7 @@ export default function ValidationApp() {
           nextNumber={nextNumber}
           restoreDraft={formKey === 0}
           settings={settings}
+          uploadsEnabled={uploadsEnabled}
           disabled={disabled}
           busy={busy}
           run={run}
@@ -143,7 +148,7 @@ export default function ValidationApp() {
         onEdit={edit}
         onDelete={remove}
       />
-      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />Your original Excel template is unchanged. No login or setup needed.</footer>
+      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />Your original Excel template is unchanged. {hosted ? 'Protected demo. Evidence uploads are disabled.' : 'No login or setup needed.'}</footer>
     </main>
   </div>;
 }

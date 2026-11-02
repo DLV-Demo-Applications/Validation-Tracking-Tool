@@ -15,7 +15,25 @@ export function readConfig(env = process.env) {
   if (env.RENDER === 'true' && databaseMode !== 'postgres') throw new Error('Set DATABASE_URL for PostgreSQL on Render; SQLite is not enabled there by default.');
   const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
-  const config = { databaseMode, port, dataDir: path.resolve(root, env.DATA_DIR || 'data') };
+  const hosted = env.RENDER === 'true';
+  const config = { databaseMode, port, host: hosted ? '0.0.0.0' : '127.0.0.1', dataDir: path.resolve(root, env.DATA_DIR || 'data') };
+  if (hosted) {
+    const origins = [env.RENDER_EXTERNAL_URL, env.APP_ORIGIN].filter(Boolean).map((value) => {
+      let url;
+      try { url = new URL(value); } catch { throw new Error('Set a valid HTTPS application origin.'); }
+      if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+        throw new Error('Application origins must be HTTPS origins without paths or credentials.');
+      }
+      return url.origin;
+    });
+    if (!origins.length) throw new Error('RENDER_EXTERNAL_URL or APP_ORIGIN is required on Render.');
+    if (!env.APP_AUTH_USER || /[:\x00-\x20\x7f]/.test(env.APP_AUTH_USER) || !env.APP_AUTH_PASSWORD || env.APP_AUTH_PASSWORD.length < 24) {
+      throw new Error('Set APP_AUTH_USER and a random APP_AUTH_PASSWORD of at least 24 characters on Render.');
+    }
+    config.hosting = { origins: [...new Set(origins)], username: env.APP_AUTH_USER, password: env.APP_AUTH_PASSWORD };
+  }
+  // The free Render service has ephemeral storage. Never accept evidence there.
+  config.uploadsEnabled = !hosted;
   if (databaseMode === 'sqlite') return config;
 
   let url;

@@ -6,9 +6,9 @@ try {
 	loadEnvironment();
 	const config = readConfig();
 	const postgres = config.databaseMode === 'postgres' ? await createPostgresDatabase(config.postgres) : undefined;
-	const { app, store } = createApp({ dataDir: config.dataDir, store: postgres });
-	const server = app.listen(config.port, '127.0.0.1', () => {
-		console.log(`Validation Studio: http://127.0.0.1:${config.port} (${store.databaseName})`);
+	const { app, store } = createApp({ dataDir: config.dataDir, store: postgres, hosting: config.hosting, uploadsEnabled: config.uploadsEnabled });
+	const server = app.listen(config.port, config.host, () => {
+		console.log(`Validation Studio listening on ${config.host}:${config.port} (${store.databaseName})`);
 	});
 	server.on('error', async () => {
 		console.error('Cannot start the web server. Check that PORT is available.');
@@ -21,6 +21,6 @@ try {
 	process.on('SIGINT', shutdown);
 	process.on('SIGTERM', shutdown);
 } catch {
-	console.error('Startup failed. Check DATABASE_MODE, DATABASE_URL, PORT, PostgreSQL access and TLS settings. No SQLite fallback was used.');
+	console.error('Startup failed. Check DATABASE_MODE, DATABASE_URL, PORT, PostgreSQL/TLS settings and, on Render, HTTPS origin and APP_AUTH_USER/APP_AUTH_PASSWORD. No SQLite fallback was used.');
 	process.exitCode = 1;
 }

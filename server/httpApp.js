@@ -1,5 +1,8 @@
 import express from 'express';
 import multer from 'multer';
+import basicAuth from 'express-basic-auth';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -19,23 +22,54 @@ const versionOf = (raw) => {
   return raw;
 };
 
-export function createApp({ dataDir = path.join(root, 'data'), templatePath = path.join(root, 'Validation_Discussed_Template.xlsx'), store: suppliedStore } = {}) {
+export function createApp({ dataDir = path.join(root, 'data'), templatePath = path.join(root, 'Validation_Discussed_Template.xlsx'), store: suppliedStore, hosting, uploadsEnabled = !hosting } = {}) {
+  if (hosting && (!hosting.origins?.length || !hosting.username || !hosting.password || hosting.password.length < 24)) {
+    throw new Error('Hosted access requires HTTPS origins and strong credentials.');
+  }
+  const allowedHosts = hosting?.origins.map((origin) => new URL(origin).host);
   const app = express();
   const store = suppliedStore || createDatabase(dataDir);
   const uploadDir = path.join(dataDir, 'uploads');
   mkdirSync(uploadDir, { recursive: true });
   app.disable('x-powered-by');
+  if (hosting) {
+    // Render terminates TLS at its reverse proxy. Do not use forwarded Host for allow-list checks.
+    app.set('trust proxy', 1);
+    app.use(helmet());
+  }
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store' });
+    // Render's internal health probe does not carry browser credentials or a public Host.
+    if (hosting && ['GET', 'HEAD'].includes(req.method) && req.path === '/api/health') return next();
+    const origin = req.get('origin');
+    if (hosting) {
+      if (!allowedHosts.includes(req.get('host'))) return next(failure(403, 'This hostname is not allowed.'));
+      if (!req.secure) return next(failure(403, 'HTTPS is required.'));
+      if (origin && !hosting.origins.includes(origin)) return next(failure(403, 'Cross-origin access is not allowed.'));
+      if (req.get('sec-fetch-site') === 'cross-site') return next(failure(403, 'Cross-site access is not allowed.'));
+      return next();
+    }
     // Restrict browser requests to this loopback workspace; this is not authentication.
     const host = req.hostname;
     if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) return next(failure(403, 'Only localhost access is enabled.'));
-    const origin = req.get('origin');
     if (origin && origin !== `http://${req.get('host')}` && !['http://127.0.0.1:5173', 'http://localhost:5173'].includes(origin)) {
       return next(failure(403, 'Cross-origin access is not allowed.'));
     }
     next();
   });
+  if (hosting) {
+    const authenticate = basicAuth({
+      users: { [hosting.username]: hosting.password },
+      challenge: true,
+      realm: 'Validation Tool',
+      unauthorizedResponse: () => ({ error: 'Authentication required.' }),
+    });
+    const throttle = rateLimit({ windowMs: 60_000, limit: 30, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false });
+    app.use((req, res, next) => {
+      if (['GET', 'HEAD'].includes(req.method) && req.path === '/api/health') return next();
+      return throttle(req, res, () => authenticate(req, res, next));
+    });
+  }
   app.use(express.json({ limit: '12mb' }));
   const upload = multer({
     storage: multer.diskStorage({ destination: uploadDir, filename: (_req, _file, cb) => cb(null, randomUUID()) }),
@@ -54,8 +88,11 @@ export function createApp({ dataDir = path.join(root, 'data'), templatePath = pa
       try { await store.ping(); }
       catch { throw failure(503, 'The database is temporarily unavailable.'); }
     }
-    res.json({ ok: true, database: store.databaseName, mode: 'local prototype', evidence: 'local files' });
+    res.json({ ok: true, database: store.databaseName, mode: hosting ? 'protected demo' : 'local prototype', evidence: uploadsEnabled ? 'local files' : 'disabled', uploadsEnabled });
   });
+  if (!uploadsEnabled) {
+    app.use(['/api/records/:id/attachments', '/api/attachments'], (_req, _res, next) => next(failure(403, 'Evidence files are disabled on this deployment because storage is temporary.')));
+  }
   app.get('/api/settings', async (_req, res) => res.json(await store.settings()));
   app.put('/api/settings', async (req, res) => {
     const value = req.body;

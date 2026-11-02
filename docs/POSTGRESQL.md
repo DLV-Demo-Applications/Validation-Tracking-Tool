@@ -44,9 +44,9 @@ The snapshot import refuses a nonempty/previously used destination and never rep
 
 For a locally running app, use the provider's **external** database URL and configure its firewall to allow your machine. A provider's internal URL generally works only inside that provider's network. Store the URL privately in the server environment and use verified TLS.
 
-For a future hosted app on Render, use its database connection URL appropriate to the app's network and a persistent disk for `DATA_DIR/uploads` (or implement object storage). PostgreSQL alone does not preserve uploaded files on an ephemeral application filesystem. Back up PostgreSQL and evidence storage separately.
+The free Render demo is configured in [RENDER.md](RENDER.md). It requires a **Node Web Service**, hosted PostgreSQL with an externally trusted TLS certificate, HTTPS, and shared Basic authentication. File uploads/downloads are disabled because free service storage is temporary. PostgreSQL alone does not preserve uploaded files on an ephemeral application filesystem. Local mode keeps normal evidence storage.
 
-**This integration does not make the app publicly deployable.** The app still binds to `127.0.0.1`, restricts hostnames/origins, and has no authentication. A public deployment additionally needs deliberate bind/host/origin configuration, authentication and authorization, HTTPS, upload scanning, rate limits, and a backup policy. SQLite is rejected when `RENDER=true` to prevent accidentally using ephemeral local database storage.
+On Render, use the **external** PostgreSQL URL with `PGSSLMODE=verify-full`: Render's internal URL uses self-signed certificates and does not support verified TLS without additional trust configuration. Do not disable certificate validation to work around that. Restrict external database access appropriately. Render Free Postgres expires in 30 days and has no managed backups; use it for disposable demonstrations only. A persistent production deployment needs an appropriate database plan, backup policy, per-user identity, and persistent evidence storage if files are enabled. SQLite is rejected when `RENDER=true` to prevent accidentally using ephemeral local database storage.
 
 ## Verification
 

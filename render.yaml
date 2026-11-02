@@ -1,0 +1,28 @@
+# Free demonstration only: PostgreSQL expires after 30 days; uploads are disabled.
+services:
+  - type: web
+    name: validation-tracking-tool
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_MODE
+        value: postgres
+      # Use a hosted provider's EXTERNAL URL with a trusted TLS certificate.
+      # Render's private PostgreSQL certificates are self-signed: do not use
+      # its internal URL with this app's strict certificate verification.
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSLMODE
+        value: verify-full
+      - key: APP_AUTH_USER
+        value: demo
+      - key: APP_AUTH_PASSWORD
+        generateValue: true

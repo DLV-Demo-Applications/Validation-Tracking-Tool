@@ -49,7 +49,7 @@ function Dropdown({ name, label, value, options, onChange }) {
   </div>;
 }
 
-export default function RecordForm({ record, nextNumber, restoreDraft, settings, disabled, busy, run, onError, onRecordChange, onUnsavedChange, onCancel, onSaved }) {
+export default function RecordForm({ record, nextNumber, restoreDraft, settings, disabled, uploadsEnabled = true, busy, run, onError, onRecordChange, onUnsavedChange, onCancel, onSaved }) {
   const [form, setForm] = useState(() => record || (restoreDraft ? readDraft() : emptyRecord()));
   const [files, setFiles] = useState([]);
   const [removedFiles, setRemovedFiles] = useState([]);
@@ -95,6 +95,7 @@ export default function RecordForm({ record, nextNumber, restoreDraft, settings,
   }
 
   function addFiles(list) {
+    if (!uploadsEnabled) return;
     const added = [...list];
     if (added.some((file) => file.size > 10 * 1024 * 1024)) {
       onError('Choose files smaller than 10 MB each.');
@@ -201,7 +202,8 @@ export default function RecordForm({ record, nextNumber, restoreDraft, settings,
           </div>
         </details>
 
-        <div
+        {!uploadsEnabled && <p className="optional-note">Evidence uploads are disabled on this demo because file storage is temporary. You can still save remarks and export Excel.</p>}
+        {uploadsEnabled && <div
           className={`evidence ${dragging ? 'dragging' : ''}`}
           onDragOver={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
           onDragLeave={() => setDragging(false)}
@@ -228,7 +230,7 @@ export default function RecordForm({ record, nextNumber, restoreDraft, settings,
             <span>{file.name} <small>Ready to save</small></span>
             <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, position) => position !== index))}><X size={15} /></button>
           </div>)}
-        </div>
+        </div>}
         <div className="form-actions">
           <button className="button primary" type="submit">{busy === 'save' ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}{busy === 'save' ? 'Saving…' : form.id ? 'Save changes' : 'Save record'}</button>
           <button type="button" className="button" onClick={discard}>{form.id ? 'Cancel editing' : 'Clear'}</button>
