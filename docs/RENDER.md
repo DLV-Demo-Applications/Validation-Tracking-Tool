@@ -43,6 +43,16 @@ An existing Static Site cannot be converted into a Node service simply by changi
 
 Missing database, credentials, or HTTPS origin stops hosted startup rather than exposing records or falling back to SQLite. Deploy the changed commit; old commits still bind only to localhost and reject public hostnames. Replacing a Static Site changes the service URL; open the new Web Service URL.
 
+### Build succeeds, but startup exits
+
+If the service has **only `DATABASE_URL` set**, open its **Environment** page and add the settings from the table above. In particular, both `APP_AUTH_USER` and a random `APP_AUTH_PASSWORD` of at least 24 characters are required. The server validates these before attempting a PostgreSQL connection. Use a password manager to create the password; enter it directly in Render, never in chat or Git.
+
+If the URL is Render's **Internal Database URL**, replace it privately with the **External Database URL** from the database's Connect menu and set `PGSSLMODE=verify-full`. Allow the web service's outbound IP ranges in the database's external access rules. Do not use `PGSSLMODE=disable` or turn off certificate checking.
+
+Saving [render.yaml](../render.yaml) in the repository does **not** apply its environment settings to a manually created Web Service. Configure them manually or explicitly create/sync a Blueprint. Node is pinned to `24.x` in the package manifest; `NODE_VERSION=24` can also be set in Render. The earlier `>=24.0.0` range selected Node 26, but that is not evidence that Node 26 caused the startup failure.
+
+After saving the environment settings, redeploy. New diagnostics name the missing setting or safely classify PostgreSQL authentication, DNS/network, database, permissions, and certificate failures without printing credentials. A successful deploy prints `Validation Studio listening on 0.0.0.0:...`; `/api/health` then returns JSON rather than 404.
+
 ## Important limits
 
 - **Demo, not production.** Free Render services sleep after 15 minutes idle; first load can take about a minute. Workspace compute/build/bandwidth quotas apply; review billing/spend limits to avoid supplementary usage charges.

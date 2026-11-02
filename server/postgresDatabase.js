@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { defaultSettings } from '../shared/recordSchema.js';
+import { PostgresStartupError } from './startupDiagnostics.js';
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS records (
@@ -43,9 +44,9 @@ export async function createPostgresDatabase(options) {
     for (const sql of schema) await pool.query(sql);
     await pool.query('INSERT INTO settings (id,data) VALUES (1,$1) ON CONFLICT (id) DO NOTHING', [JSON.stringify(defaultSettings)]);
     await pool.query('INSERT INTO validation_counters (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
-  } catch {
+  } catch (issue) {
     await pool.end();
-    throw new Error('Cannot initialize PostgreSQL. Check DATABASE_URL, network access, TLS, and database permissions.');
+    throw new PostgresStartupError(issue);
   }
 
   async function transaction(task) {

@@ -23,7 +23,7 @@ A local JavaScript application that replaces manual entry in **Validation_Discus
 | Layer | Technology |
 |---|---|
 | Frontend | JavaScript, React 19, Vite, custom CSS, Lucide icons |
-| Backend | JavaScript, Node.js 24+, Express 5 REST API |
+| Backend | JavaScript, Node.js 24.x, Express 5 REST API |
 | Database | PostgreSQL via `pg`, or SQLite via built-in `node:sqlite` |
 | Excel | ExcelJS |
 | Evidence | Multer + local filesystem |
@@ -37,7 +37,7 @@ Use a **Node Web Service**, not a Static Site. Express serves both the built fro
 
 ## Run
 
-Requires Node.js 24 or newer. Dependencies and a production build have already been prepared in this workspace.
+Requires Node.js 24.x, the tested runtime pinned in the package manifest. Dependencies and a production build have already been prepared in this workspace.
 
 ### Development
 
