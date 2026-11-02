@@ -55,6 +55,12 @@ Open **http://127.0.0.1:3001**. One Express process serves both the built interf
 
 VS Code also has a **Start Validation Studio** task for the built application.
 
+### Local storage configuration
+
+No external database server, database URL, or credentials are required. PostgreSQL integration and its migration/test commands have been removed. Records still persist locally in SQLite; removing the external database does not remove local saved-record storage.
+
+The server reads optional `PORT` (default `3001`) and `DATA_DIR` (default the project's `data` directory) from the process environment. It no longer loads an environment file or uses PostgreSQL/TLS settings. The development proxy expects the default API port.
+
 ## First use
 
 1. The first field suggests the next SR number; change it if needed. Fill in any other fields; nothing is mandatory.
