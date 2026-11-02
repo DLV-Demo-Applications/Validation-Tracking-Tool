@@ -1,6 +1,21 @@
 import { test, expect } from '@playwright/test';
 import ExcelJS from 'exceljs';
 
+test('persistent public storage shows accurate status and shared-data warning after refresh', async ({ page }) => {
+  await page.route('**/api/health', (route) => route.fulfill({ json: {
+    ok: true, database: 'PostgreSQL', evidence: 'S3', persistent: true, temporary: false, publicDemo: true,
+  } }));
+  await page.goto('/');
+  await expect(page.getByText('Saved in external storage', { exact: true })).toBeVisible();
+  await expect(page.getByText(/anyone can view, add, edit, delete, or download/)).toBeVisible();
+  await expect(page.getByText(/Saved records and evidence survive application restarts and redeploys/)).toBeVisible();
+  await expect(page.getByText(/Free demo: records and uploaded evidence are temporary/)).toHaveCount(0);
+  await expect(page.getByText(/Password-protected demo/)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Saved in external storage', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save record', exact: true })).toBeEnabled();
+});
+
 test('one-page form supports optional records, free-text names, evidence, edit, search and export', async ({ page }) => {
   const errors = []; page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');

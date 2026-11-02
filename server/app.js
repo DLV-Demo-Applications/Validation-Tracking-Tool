@@ -1,10 +1,12 @@
 import express from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabase } from './database.js';
+import { createLocalEvidence } from './evidenceStorage.js';
 import { hostingConfig, protectHostedApp } from './hosting.js';
 import { previewWorkbook, exportWorkbook } from './workbook.js';
 import { columns, defaultSettings, validateRecord } from '../shared/schema.js';
@@ -20,13 +22,39 @@ const versionOf = (raw) => {
   return raw;
 };
 
-export function createApp({ dataDir = path.join(root, 'data'), templatePath = path.join(root, 'Validation_Discussed_Template.xlsx'), hosting = hostingConfig() } = {}) {
+export function createApp({ dataDir = path.join(root, 'data'), templatePath = path.join(root, 'Validation_Discussed_Template.xlsx'), hosting = hostingConfig(), store = createDatabase(dataDir), evidence } = {}) {
   const app = express();
-  const store = createDatabase(dataDir);
+  if (store.kind === 'PostgreSQL') {
+    // Driver/network errors (including errors without a code) must never expose
+    // connection details. Validation errors are raised separately by the routes.
+    store = new Proxy(store, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (typeof value !== 'function') return value;
+        return async (...args) => {
+          try { return await value.apply(target, args); }
+          catch (error) {
+            if (error.code === '23503' || (error.code === '23505' && error.constraint === 'validation_records_sr_number')) throw error;
+            throw failure(503, 'Database is unavailable. Retry later.');
+          }
+        };
+      },
+    });
+  }
   const uploadDir = path.join(dataDir, 'uploads');
   mkdirSync(uploadDir, { recursive: true });
+  evidence ||= createLocalEvidence(uploadDir);
+  const persistent = store.kind === 'PostgreSQL' && evidence.persistent === true;
+  const health = async (_req, res) => {
+    try {
+      await store.health();
+      res.json({ ok: true, database: store.kind, evidence: evidence.kind, persistent,
+        temporary: hosting.hosted && !persistent, publicDemo: hosting.publicDemo === true,
+        mode: hosting.hosted ? (persistent ? 'persistent hosted app' : 'temporary Render demo') : 'local prototype' });
+    } catch { res.status(503).json({ ok: false, error: 'Database is unavailable.' }); }
+  };
   app.disable('x-powered-by');
-  if (hosting.hosted) protectHostedApp(app, hosting);
+  if (hosting.hosted) protectHostedApp(app, hosting, health);
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store' });
     if (hosting.hosted) return next();
@@ -45,16 +73,19 @@ export function createApp({ dataDir = path.join(root, 'data'), templatePath = pa
     limits: { fileSize: 10 * 1024 * 1024, files: 10 },
   });
   const excelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
-  const requireRecord = (req, _res, next) => {
-    const record = store.get(idOf(req.params.id));
+  const requireRecord = async (req, _res, next) => {
+    const record = await store.get(idOf(req.params.id));
     if (!record) throw failure(404, 'Record not found.');
     req.record = record; next();
   };
-  const removeFile = (name) => { const target = path.join(uploadDir, name); if (existsSync(target)) unlinkSync(target); };
+  const cleanup = async (files) => {
+    const results = await Promise.allSettled(files.map((file) => evidence.remove(file.stored_name)));
+    if (results.some((result) => result.status === 'rejected')) console.error('Evidence cleanup failed. Unreferenced objects may need provider-side cleanup.');
+  };
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, database: 'SQLite', mode: 'local prototype' }));
-  app.get('/api/settings', (_req, res) => res.json(store.settings()));
-  app.put('/api/settings', (req, res) => {
+  app.get('/api/health', health);
+  app.get('/api/settings', async (_req, res) => res.json(await store.settings()));
+  app.put('/api/settings', async (req, res) => {
     const value = req.body;
     const result = {};
     for (const key of Object.keys(defaultSettings)) {
@@ -64,51 +95,55 @@ export function createApp({ dataDir = path.join(root, 'data'), templatePath = pa
       result[key] = [...new Set(value[key].map((item) => item.trim()))];
     }
     // Keep existing records editable even if options are removed from the current list.
-    for (const record of store.list()) for (const key of Object.keys(result)) {
+    for (const record of await store.list()) for (const key of Object.keys(result)) {
       if (record[key] && !result[key].includes(record[key])) throw failure(400, `“${record[key]}” is used by a record. Change those records before removing this option.`);
     }
-    store.saveSettings(result); res.json(result);
+    await store.saveSettings(result); res.json(result);
   });
-  app.get('/api/records/next-number', (_req, res) => res.json({ nextNumber: store.nextRecordNumber() }));
-  app.get('/api/records', (_req, res) => res.json(store.list()));
-  app.post('/api/records', (req, res) => res.status(201).json(store.create(validateRecord(req.body, store.settings()))));
-  app.put('/api/records/:id', requireRecord, (req, res) => {
-    const record = store.update(req.record.id, versionOf(req.body.version), validateRecord(req.body, store.settings()));
+  app.get('/api/records/next-number', async (_req, res) => res.json({ nextNumber: await store.nextRecordNumber() }));
+  app.get('/api/records', async (_req, res) => res.json(await store.list()));
+  app.post('/api/records', async (req, res) => res.status(201).json(await store.create(validateRecord(req.body, await store.settings()))));
+  app.put('/api/records/:id', requireRecord, async (req, res) => {
+    const record = await store.update(req.record.id, versionOf(req.body.version), validateRecord(req.body, await store.settings()));
     if (!record) throw failure(409, 'This record was changed by another editor. Close and reopen it to load the latest version.');
     res.json(record);
   });
-  app.delete('/api/records/:id', requireRecord, (req, res) => {
-    const files = store.db.prepare('SELECT stored_name FROM attachments WHERE record_id=?').all(req.record.id);
-    if (!store.remove(req.record.id, versionOf(req.body.version))) throw failure(409, 'This record changed. Reload before deleting it.');
-    files.forEach((file) => removeFile(file.stored_name)); res.status(204).end();
+  app.delete('/api/records/:id', requireRecord, async (req, res) => {
+    const files = await store.removeWithAttachments(req.record.id, versionOf(req.body.version));
+    if (!files) throw failure(409, 'This record changed. Reload before deleting it.');
+    await cleanup(files); res.status(204).end();
   });
-  app.post('/api/records/:id/attachments', requireRecord, upload.array('files', 10), (req, res) => {
+  app.post('/api/records/:id/attachments', requireRecord, upload.array('files', 10), async (req, res) => {
     if (!req.files?.length) throw failure(400, 'Choose at least one evidence file.');
+    const added = [];
     try {
-      store.transaction(() => {
-        for (const file of req.files) {
-          const name = path.basename(file.originalname.replaceAll('\\', '/')).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240) || 'Evidence file';
-          store.db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)').run(randomUUID(), req.record.id, name, file.filename, file.size, new Date().toISOString());
-        }
-      });
-    } catch (error) { req.files.forEach((file) => removeFile(file.filename)); throw error; }
-    res.status(201).json(store.get(req.record.id));
+      for (const file of req.files) {
+        const name = path.basename(file.originalname.replaceAll('\\', '/')).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240) || 'Evidence file';
+        const storedName = await evidence.put(file);
+        added.push({ id: randomUUID(), original_name: name, stored_name: storedName, size: file.size, created_at: new Date().toISOString() });
+      }
+      await store.addAttachments(req.record.id, added);
+    } catch (error) { await cleanup(added); throw error; }
+    finally {
+      if (evidence.persistent) await Promise.allSettled(req.files.map((file) => rm(file.path, { force: true })));
+    }
+    res.status(201).json(await store.get(req.record.id));
   });
-  app.get('/api/attachments/:fileId', (req, res, next) => {
-    const file = store.db.prepare('SELECT * FROM attachments WHERE id=?').get(req.params.fileId);
+  app.get('/api/attachments/:fileId', async (req, res) => {
+    const file = await store.attachment(req.params.fileId);
     if (!file) throw failure(404, 'Evidence file not found.');
-    res.download(path.join(uploadDir, file.stored_name), file.original_name, (error) => { if (error) next(error); });
+    await evidence.download(file, res);
   });
-  app.delete('/api/records/:id/attachments/:fileId', requireRecord, (req, res) => {
-    const file = store.db.prepare('SELECT * FROM attachments WHERE id=? AND record_id=?').get(req.params.fileId, req.record.id);
+  app.delete('/api/records/:id/attachments/:fileId', requireRecord, async (req, res) => {
+    const file = await store.attachment(req.params.fileId, req.record.id);
     if (!file) throw failure(404, 'Evidence file not found.');
-    store.db.prepare('DELETE FROM attachments WHERE id=?').run(file.id); removeFile(file.stored_name); res.status(204).end();
+    await store.deleteAttachment(file.id, req.record.id); await cleanup([file]); res.status(204).end();
   });
   app.post('/api/import/preview', excelUpload.single('file'), async (req, res) => {
     if (!req.file || !req.file.originalname.toLowerCase().endsWith('.xlsx')) throw failure(400, 'Choose an .xlsx workbook (up to 5 MB).');
     let preview;
     try { preview = await previewWorkbook(req.file.buffer); } catch (error) { throw failure(400, `Cannot read workbook: ${error.message}`); }
-    const settings = store.settings();
+    const settings = await store.settings();
     const errors = [];
     const additions = Object.fromEntries(Object.keys(defaultSettings).map((key) => [key, []]));
     preview.records.forEach(({ row, data }) => {
@@ -117,21 +152,21 @@ export function createApp({ dataDir = path.join(root, 'data'), templatePath = pa
     });
     res.json({ ...preview, errors, additions });
   });
-  app.post('/api/import/confirm', (req, res) => {
+  app.post('/api/import/confirm', async (req, res) => {
     if (!Array.isArray(req.body.records) || !req.body.records.length || req.body.records.length > 5000) throw failure(400, 'Import requires 1–5,000 records.');
-    const settings = store.settings();
+    const settings = await store.settings();
     const records = req.body.records.map((record) => validateRecord(record, settings, true));
     for (const record of records) for (const key of Object.keys(defaultSettings)) {
       if (record[key] && !settings[key].includes(record[key])) settings[key].push(record[key]);
     }
     for (const values of Object.values(settings)) if (values.length > 200 || values.some((value) => value.length > 120)) throw failure(400, 'Imported dropdown values exceed the settings limits (200 options, 120 characters each).');
-    store.transaction(() => { store.saveSettings(settings); records.forEach((record) => store.create(record)); });
+    await store.importRecords(records, settings);
     res.status(201).json({ imported: records.length });
   });
   app.post('/api/export', async (req, res) => {
     if (req.body.ids !== undefined && (!Array.isArray(req.body.ids) || req.body.ids.some((id) => !Number.isSafeInteger(id) || id < 1))) throw failure(400, 'Export IDs must be a list of record numbers.');
     const ids = req.body.ids ? new Set(req.body.ids) : null;
-    const records = store.list().filter((record) => !ids || ids.has(record.id));
+    const records = (await store.list()).filter((record) => !ids || ids.has(record.id));
     const buffer = await exportWorkbook(records, templatePath);
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Validation_Export.xlsx"' }).send(Buffer.from(buffer));
   });
@@ -143,12 +178,17 @@ export function createApp({ dataDir = path.join(root, 'data'), templatePath = pa
   }
   app.use((error, _req, res, _next) => {
     if (res.headersSent) return;
-    if (error.message?.includes("UNIQUE constraint failed: index 'records_sr_number'")) {
+    if (error.message?.includes("UNIQUE constraint failed: index 'records_sr_number'") || (error.code === '23505' && error.constraint === 'validation_records_sr_number')) {
       return res.status(409).json({ error: 'This SR number is already used by another record. Choose a different number.' });
     }
+    if (error.code === '23503') return res.status(409).json({ error: 'This record no longer exists. Reload before retrying.' });
+    if (store.kind === 'PostgreSQL' && !error.status && !(error instanceof multer.MulterError) && error.code) {
+      console.error('Database operation failed. Check database connectivity and permissions.');
+      return res.status(503).json({ error: 'Database is unavailable. Retry later.' });
+    }
     const status = error instanceof multer.MulterError ? 400 : error.status || (error.type === 'entity.too.large' ? 413 : 400);
-    if (status >= 500) console.error(error);
+    if (status >= 500) console.error('Server operation failed. Check external storage connectivity.');
     res.status(status).json({ error: error.message || 'An unexpected error occurred.' });
   });
-  return { app, store };
+  return { app, store, evidence };
 }
