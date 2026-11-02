@@ -14,6 +14,7 @@ export default function App() {
   const [unsaved, setUnsaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [temporary, setTemporary] = useState(false);
+  const [publicDemo, setPublicDemo] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -23,6 +24,7 @@ export default function App() {
   async function refresh() {
     const [data, choices, numbering, health] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number'), api('/health')]);
     setTemporary(health.temporary === true);
+    setPublicDemo(health.publicDemo === true);
     setRecords(data);
     setSettings(choices);
     setNextNumber(numbering.nextNumber);
@@ -100,6 +102,7 @@ export default function App() {
     </header>
     <main>
       {temporary && <div className="message error" role="status">Free demo: records and uploaded evidence are temporary and can be lost when the service restarts, redeploys, or sleeps after inactivity. Use sample data only. Export records before leaving; evidence files must be downloaded separately.</div>}
+      {publicDemo && <div className="message error" role="status">Public shared demo: anyone can view, add, edit, delete, or download all records and evidence. Do not enter personal or confidential information.</div>}
       {loadError && <div className="message error" role="alert">
         Could not load saved data. {loadError}
         <button type="button" onClick={load}>Try again</button>
@@ -144,7 +147,7 @@ export default function App() {
         onEdit={edit}
         onDelete={remove}
       />
-      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />{temporary ? 'Password-protected demo. All users share temporary server storage.' : 'Your original Excel template is unchanged. No login or setup needed.'}</footer>
+      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />{temporary ? `${publicDemo ? 'Public demo. No login required.' : 'Password-protected demo.'} All users share temporary server storage.` : 'Your original Excel template is unchanged. No login or setup needed.'}</footer>
     </main>
   </div>;
 }

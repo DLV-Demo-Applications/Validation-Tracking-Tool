@@ -4,9 +4,10 @@ import { rateLimit } from 'express-rate-limit';
 
 export function hostingConfig(env = process.env) {
   if (env.RENDER !== 'true') return { hosted: false };
+  const publicDemo = env.APP_PUBLIC_DEMO === 'true';
   const username = env.APP_AUTH_USER;
   const password = env.APP_AUTH_PASSWORD;
-  if (!username || username.includes(':') || !password || password.length < 24) {
+  if (!publicDemo && (!username || username.includes(':') || !password || password.length < 24)) {
     throw new Error('Render requires APP_AUTH_USER (without a colon) and APP_AUTH_PASSWORD (at least 24 characters).');
   }
   const origin = env.APP_ORIGIN || env.RENDER_EXTERNAL_URL;
@@ -15,7 +16,7 @@ export function hostingConfig(env = process.env) {
   if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password) {
     throw new Error('The public origin must be HTTPS without a path or trailing slash.');
   }
-  return { hosted: true, origin, hostname: url.hostname, username, password };
+  return { hosted: true, publicDemo, origin, hostname: url.hostname, username, password };
 }
 
 export function protectHostedApp(app, config) {
@@ -24,7 +25,7 @@ export function protectHostedApp(app, config) {
   app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   // Render probes must not require credentials or a public Host header.
   app.get('/api/health', (_req, res) => res.json({
-    ok: true, database: 'SQLite', mode: 'temporary Render demo', temporary: true,
+    ok: true, database: 'SQLite', mode: 'temporary Render demo', temporary: true, publicDemo: config.publicDemo,
   }));
   app.use((req, res, next) => {
     // Render terminates TLS and supplies X-Forwarded-Proto.
@@ -34,6 +35,15 @@ export function protectHostedApp(app, config) {
     if (origin && origin !== config.origin) return res.status(403).json({ error: 'Cross-origin access is not allowed.' });
     next();
   });
+  if (config.publicDemo) {
+    // Public writes are deliberately shared, but limit per-IP abuse of disk/CPU.
+    app.use('/api', rateLimit({
+      windowMs: 15 * 60 * 1000, limit: 60,
+      skip: (req) => ['GET', 'HEAD', 'OPTIONS'].includes(req.method),
+      standardHeaders: 'draft-8', legacyHeaders: false,
+    }));
+    return;
+  }
   app.use(rateLimit({
     windowMs: 15 * 60 * 1000, limit: 30, skipSuccessfulRequests: true,
     standardHeaders: 'draft-8', legacyHeaders: false,

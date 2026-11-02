@@ -20,6 +20,10 @@ test('hosted configuration requires strong credentials and an exact HTTPS origin
     { APP_ORIGIN: 'http://example.com' }, { APP_ORIGIN: 'https://example.com/' },
   ]) assert.throws(() => hostingConfig({ ...environment, ...overrides }));
   assert.equal(hostingConfig(environment).hostname, 'validation-demo.onrender.com');
+  assert.equal(hostingConfig({ ...environment, APP_PUBLIC_DEMO: 'true', APP_AUTH_USER: '', APP_AUTH_PASSWORD: '' }).publicDemo, true);
+  assert.throws(() => hostingConfig({ ...environment, APP_PUBLIC_DEMO: 'false', APP_AUTH_PASSWORD: '' }));
+  assert.throws(() => hostingConfig({ ...environment, APP_PUBLIC_DEMO: 'TRUE', APP_AUTH_PASSWORD: '' }));
+  assert.throws(() => hostingConfig({ ...environment, APP_PUBLIC_DEMO: 'true', APP_ORIGIN: 'http://example.com' }));
 });
 
 test('Render protects records, files, and UI while allowing public health probes', async () => {
@@ -66,6 +70,54 @@ test('repeated failed authentication is throttled', async () => {
     }
     await request(app).get('/api/records').set('Host', 'validation-demo.onrender.com')
       .set('X-Forwarded-Proto', 'https').expect(429);
+    await request(app).get('/api/health').expect(200);
+  } finally {
+    store.db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('public demo needs no credentials and shares records and evidence with all visitors', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'validation-public-'));
+  const hosting = hostingConfig({ ...environment, APP_PUBLIC_DEMO: 'true', APP_AUTH_USER: '', APP_AUTH_PASSWORD: '' });
+  const { app, store } = createApp({ dataDir: directory, hosting });
+  const visitor = (method, url) => request(app)[method](url)
+    .set('Host', hosting.hostname).set('X-Forwarded-Proto', 'https');
+  try {
+    assert.equal((await request(app).get('/api/health').expect(200)).body.publicDemo, true);
+    const listing = await visitor('get', '/api/records').expect(200, []);
+    assert.equal(listing.headers['www-authenticate'], undefined);
+    assert.ok(listing.headers['content-security-policy']);
+    await visitor('get', '/api/records').set('Origin', 'https://evil.example').expect(403);
+    await visitor('get', '/api/records').set('Host', 'evil.example').expect(403);
+    await visitor('get', '/api/records').set('X-Forwarded-Proto', 'http').expect(403);
+    const created = (await visitor('post', '/api/records').send({ description: 'Public sample' }).expect(201)).body;
+    assert.equal((await visitor('get', '/api/records').expect(200)).body[0].id, created.id);
+    const updated = (await visitor('put', `/api/records/${created.id}`)
+      .send({ version: created.version, description: 'Edited by another visitor' }).expect(200)).body;
+    const uploaded = (await visitor('post', `/api/records/${created.id}/attachments`)
+      .attach('files', Buffer.from('public sample only'), 'sample.txt').expect(201)).body;
+    await visitor('get', `/api/attachments/${uploaded.attachments[0].id}`).expect(200);
+    await visitor('post', '/api/export').send({ ids: [created.id] }).expect(200);
+    await visitor('delete', `/api/records/${created.id}`).send({ version: updated.version }).expect(204);
+  } finally {
+    store.db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('public demo throttles writes without blocking reads and health checks', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'validation-public-limits-'));
+  const hosting = hostingConfig({ ...environment, APP_PUBLIC_DEMO: 'true' });
+  const { app, store } = createApp({ dataDir: directory, hosting });
+  const visitor = (method, url) => request(app)[method](url)
+    .set('Host', hosting.hostname).set('X-Forwarded-Proto', 'https');
+  try {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      await visitor('post', '/api/nonexistent').send({}).expect(404);
+    }
+    await visitor('post', '/api/records').send({}).expect(429);
+    await visitor('get', '/api/records').expect(200);
     await request(app).get('/api/health').expect(200);
   } finally {
     store.db.close();

@@ -27,7 +27,7 @@ try {
 	process.on('SIGTERM', shutdown);
 } catch {
 	store?.db.close();
-	if (process.env.RENDER === 'true') console.error('Render startup failed. Verify APP_AUTH_USER, APP_AUTH_PASSWORD (24+ characters), HTTPS APP_ORIGIN or RENDER_EXTERNAL_URL, PORT and writable DATA_DIR.');
+	if (process.env.RENDER === 'true') console.error('Render startup failed. Verify APP_PUBLIC_DEMO=true or valid APP_AUTH_USER/APP_AUTH_PASSWORD (24+ characters), HTTPS APP_ORIGIN or RENDER_EXTERNAL_URL, PORT and writable DATA_DIR.');
 	console.error('Startup failed. Check PORT and write access to DATA_DIR (default: data).');
 	process.exitCode = 1;
 }
