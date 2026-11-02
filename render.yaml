@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: validation-tracking-tool-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /tmp/validation-demo
+      - key: APP_AUTH_USER
+        value: demo
+      - key: APP_AUTH_PASSWORD
+        generateValue: true

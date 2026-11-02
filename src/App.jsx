@@ -13,6 +13,7 @@ export default function App() {
   const [formKey, setFormKey] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [temporary, setTemporary] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -20,7 +21,8 @@ export default function App() {
   const editor = useRef(null);
 
   async function refresh() {
-    const [data, choices, numbering] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number')]);
+    const [data, choices, numbering, health] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number'), api('/health')]);
+    setTemporary(health.temporary === true);
     setRecords(data);
     setSettings(choices);
     setNextNumber(numbering.nextNumber);
@@ -94,9 +96,10 @@ export default function App() {
         <span className="app-icon"><ClipboardList size={23} /></span>
         <div><h1>Validation Tool</h1><p>Fill in what you know. Save. Export to Excel.</p></div>
       </div>
-      <span className="local-label"><ShieldCheck size={15} aria-hidden="true" />Saved on this computer</span>
+      <span className="local-label"><ShieldCheck size={15} aria-hidden="true" />{temporary ? 'Temporary demo storage' : 'Saved on this computer'}</span>
     </header>
     <main>
+      {temporary && <div className="message error" role="status">Free demo: records and uploaded evidence are temporary and can be lost when the service restarts, redeploys, or sleeps after inactivity. Use sample data only. Export records before leaving; evidence files must be downloaded separately.</div>}
       {loadError && <div className="message error" role="alert">
         Could not load saved data. {loadError}
         <button type="button" onClick={load}>Try again</button>
@@ -141,7 +144,7 @@ export default function App() {
         onEdit={edit}
         onDelete={remove}
       />
-      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />Your original Excel template is unchanged. No login or setup needed.</footer>
+      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />{temporary ? 'Password-protected demo. All users share temporary server storage.' : 'Your original Excel template is unchanged. No login or setup needed.'}</footer>
     </main>
   </div>;
 }

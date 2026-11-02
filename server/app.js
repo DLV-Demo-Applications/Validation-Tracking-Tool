@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabase } from './database.js';
+import { hostingConfig, protectHostedApp } from './hosting.js';
 import { previewWorkbook, exportWorkbook } from './workbook.js';
 import { columns, defaultSettings, validateRecord } from '../shared/schema.js';
 
@@ -19,14 +20,16 @@ const versionOf = (raw) => {
   return raw;
 };
 
-export function createApp({ dataDir = path.join(root, 'data'), templatePath = path.join(root, 'Validation_Discussed_Template.xlsx') } = {}) {
+export function createApp({ dataDir = path.join(root, 'data'), templatePath = path.join(root, 'Validation_Discussed_Template.xlsx'), hosting = hostingConfig() } = {}) {
   const app = express();
   const store = createDatabase(dataDir);
   const uploadDir = path.join(dataDir, 'uploads');
   mkdirSync(uploadDir, { recursive: true });
   app.disable('x-powered-by');
+  if (hosting.hosted) protectHostedApp(app, hosting);
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store' });
+    if (hosting.hosted) return next();
     // Restrict browser requests to this loopback workspace; this is not authentication.
     const host = req.hostname;
     if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) return next(failure(403, 'Only localhost access is enabled.'));
