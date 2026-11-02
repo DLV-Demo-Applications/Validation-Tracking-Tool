@@ -7,15 +7,10 @@ export async function api(url, options = {}) {
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || (response.status === 404
-      ? 'API not found. Run the Express server with npm start, or deploy as a Node Web Service (not a Static Site).'
-      : `Request failed (${response.status}).`));
+    throw new Error(data.error || `Request failed (${response.status}).`);
   }
   if (response.status === 204) return null;
   if (url === '/export') return response.blob();
-  if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('The server returned a webpage instead of API data. Check that this address runs the Express backend, not only the static frontend.');
-  }
   return response.json();
 }
 

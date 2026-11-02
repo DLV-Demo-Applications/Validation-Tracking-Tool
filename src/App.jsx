@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, ShieldCheck, X } from 'lucide-react';
-import { api } from './apiClient.js';
-import { defaultSettings } from '../shared/recordSchema.js';
+import { api } from './api.js';
+import { defaultSettings } from '../shared/schema.js';
 import RecordForm from './RecordForm.jsx';
 import RecordsList from './RecordsList.jsx';
 
-export default function ValidationApp() {
+export default function App() {
   const [records, setRecords] = useState([]);
   const [nextNumber, setNextNumber] = useState(null);
   const [settings, setSettings] = useState(defaultSettings);
-  const [database, setDatabase] = useState('SQLite');
-  const [uploadsEnabled, setUploadsEnabled] = useState(false);
-  const [hosted, setHosted] = useState(false);
   const [record, setRecord] = useState(null);
   const [formKey, setFormKey] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
@@ -23,13 +20,10 @@ export default function ValidationApp() {
   const editor = useRef(null);
 
   async function refresh() {
-    const [data, choices, numbering, health] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number'), api('/health')]);
+    const [data, choices, numbering] = await Promise.all([api('/records'), api('/settings'), api('/records/next-number')]);
     setRecords(data);
     setSettings(choices);
     setNextNumber(numbering.nextNumber);
-    setDatabase(health.database);
-    setUploadsEnabled(health.uploadsEnabled !== false);
-    setHosted(health.mode === 'protected demo');
     setLoadError('');
   }
 
@@ -100,7 +94,7 @@ export default function ValidationApp() {
         <span className="app-icon"><ClipboardList size={23} /></span>
         <div><h1>Validation Tool</h1><p>Fill in what you know. Save. Export to Excel.</p></div>
       </div>
-      <span className="local-label"><ShieldCheck size={15} aria-hidden="true" />{database === 'PostgreSQL' ? 'Connected to PostgreSQL' : 'Saved on this computer'}</span>
+      <span className="local-label"><ShieldCheck size={15} aria-hidden="true" />Saved on this computer</span>
     </header>
     <main>
       {loadError && <div className="message error" role="alert">
@@ -123,7 +117,6 @@ export default function ValidationApp() {
           nextNumber={nextNumber}
           restoreDraft={formKey === 0}
           settings={settings}
-          uploadsEnabled={uploadsEnabled}
           disabled={disabled}
           busy={busy}
           run={run}
@@ -148,7 +141,7 @@ export default function ValidationApp() {
         onEdit={edit}
         onDelete={remove}
       />
-      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />Your original Excel template is unchanged. {hosted ? 'Protected demo. Evidence uploads are disabled.' : 'No login or setup needed.'}</footer>
+      <footer className="page-footer"><ShieldCheck size={14} aria-hidden="true" />Your original Excel template is unchanged. No login or setup needed.</footer>
     </main>
   </div>;
 }

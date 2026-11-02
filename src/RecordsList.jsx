@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowDownToLine, FolderOpen, LoaderCircle, Paperclip, PencilLine, Search, SearchX, Trash2, Upload, X } from 'lucide-react';
-import { api, download } from './apiClient.js';
-import { columns } from '../shared/recordSchema.js';
+import { api, download } from './api.js';
+import { columns } from '../shared/schema.js';
 
 function titleOf(record) {
   return record.description || record.pcrNumber || record.application || 'Untitled record';

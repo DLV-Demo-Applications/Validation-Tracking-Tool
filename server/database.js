@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { defaultSettings } from '../shared/recordSchema.js';
+import { defaultSettings } from '../shared/schema.js';
 
 export function createDatabase(directory) {
   mkdirSync(directory, { recursive: true });
@@ -30,8 +30,6 @@ export function createDatabase(directory) {
   }
   const store = {
     db,
-    databaseName: 'SQLite',
-    close: () => db.close(),
     settings() {
       const saved = JSON.parse(db.prepare('SELECT data FROM settings WHERE id=1').get().data);
       // Ignore retired application, tester, and source dropdown choices.
@@ -59,21 +57,6 @@ export function createDatabase(directory) {
       return result.changes ? this.get(id) : null;
     },
     remove: (id, version) => db.prepare('DELETE FROM records WHERE id=? AND version=?').run(id, version).changes,
-    filesForRecord: (id) => db.prepare('SELECT * FROM attachments WHERE record_id=?').all(id),
-    attachment: (id) => db.prepare('SELECT * FROM attachments WHERE id=?').get(id),
-    removeAttachment: (id) => db.prepare('DELETE FROM attachments WHERE id=?').run(id),
-    addAttachments(recordId, files) {
-      this.transaction(() => {
-        const insert = db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)');
-        for (const file of files) insert.run(file.id, recordId, file.name, file.storedName, file.size, file.createdAt);
-      });
-    },
-    importRecords(records, settings) {
-      this.transaction(() => {
-        this.saveSettings(settings);
-        records.forEach((record) => this.create(record));
-      });
-    },
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');
       try { const result = fn(); db.exec('COMMIT'); return result; }

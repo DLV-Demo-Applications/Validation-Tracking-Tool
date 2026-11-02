@@ -1,60 +1,17 @@
-# Dependencies and package-manager caches (keep package-lock.json tracked)
 node_modules/
-.npm/
-.pnpm-store/
-
-# Build output, tool caches, and test artifacts
 dist/
-.vite/
-.cache/
-coverage/
+data/
 test-results/
 playwright-report/
-blob-report/
-*.tsbuildinfo
-.eslintcache
-
-# Private environment settings; only the placeholder template is shared
+*.log
 .env
 .env.*
 !.env.example
-
-# Local records, uploaded evidence, and database backups
-data/
-/uploads/
-/backups/
 *.sqlite
 *.sqlite-*
 *.db
 *.db-*
-*.dump
-*.backup
-.pgpass
-pgpass.conf
-
-# Private keys and credential containers
 *.pem
 *.key
 *.pfx
 *.p12
-
-# Runtime logs, process files, and temporary files
-logs/
-*.log
-*.log.*
-*.pid
-*.pid.lock
-*.heapsnapshot
-tmp/
-temp/
-*.tmp
-*.swp
-*.swo
-
-# Local editor history and OS-generated files (keep shared VS Code tasks)
-.history/
-.vscode/*.local.*
-.DS_Store
-Thumbs.db
-Desktop.ini
-~$*.xlsx
