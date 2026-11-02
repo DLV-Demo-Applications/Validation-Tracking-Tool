@@ -4,6 +4,7 @@ import { createDatabase } from './database.js';
 import { createPostgresDatabase } from './postgresDatabase.js';
 import { createS3Evidence } from './evidenceStorage.js';
 import { storageConfig } from './storageConfig.js';
+import { ConfigurationError } from './configurationError.js';
 import path from 'node:path';
 
 let store;
@@ -11,7 +12,7 @@ let evidence;
 let stage = 'configuration';
 try {
 	const port = Number(process.env.PORT ?? 3001);
-	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid PORT.');
+	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigurationError('Invalid PORT.');
 	const hosting = hostingConfig();
 	const storage = storageConfig();
 	const dataDir = process.env.DATA_DIR || path.resolve(import.meta.dirname, '..', 'data');
@@ -45,9 +46,10 @@ try {
 	}
 	process.on('SIGINT', shutdown);
 	process.on('SIGTERM', shutdown);
-} catch {
+} catch (error) {
 	await Promise.allSettled([store?.close(), evidence?.close()]);
 	console.error(`Startup failed during ${stage}.`);
+	if (error instanceof ConfigurationError) console.error(error.message);
 	if (process.env.RENDER === 'true') console.error('Render requires DATABASE_URL, verified PostgreSQL TLS, and complete S3 bucket credentials. Check APP_PUBLIC_DEMO, HTTPS public origin, and provider access permissions. No temporary database fallback is enabled.');
 	console.error('Startup failed. Check PORT and write access to DATA_DIR (default: data).');
 	process.exitCode = 1;

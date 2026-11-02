@@ -63,8 +63,25 @@ test('Render refuses missing durable storage without creating an ephemeral datab
   try {
     assert.ifError(result.error);
     assert.equal(result.status, 1);
+    assert.match(result.stderr, /Missing DATABASE_URL/);
     assert.match(result.stderr, /No temporary database fallback/);
     assert.doesNotMatch(result.stdout + result.stderr, /must-not-be-logged/);
     assert.equal(existsSync(path.join(directory, 'validation.sqlite')), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('Render reports missing storage setting names without logging the database URL', () => {
+  const secret = 'never-log-this-password';
+  const result = spawnSync(process.execPath, ['server/index.js'], {
+    cwd: root, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, PORT: '0', RENDER: 'true', APP_PUBLIC_DEMO: 'true',
+      RENDER_EXTERNAL_URL: 'https://validation.example', APP_ORIGIN: '',
+      DATABASE_URL: `postgresql://test:${secret}@example.invalid/validation`, PGSSLMODE: 'verify-full',
+      AWS_ENDPOINT_URL_S3: 'https://storage.example', AWS_REGION: 'us-east-2', AWS_ACCESS_KEY_ID: '',
+      AWS_SECRET_ACCESS_KEY: '', S3_BUCKET: 'validation-evidence' },
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required storage settings: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY/);
+  assert.doesNotMatch(result.stdout + result.stderr, /never-log-this-password|example\.invalid|postgresql:\/\//);
 });

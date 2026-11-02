@@ -1,6 +1,7 @@
 import basicAuth from 'express-basic-auth';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
+import { ConfigurationError } from './configurationError.js';
 
 export function hostingConfig(env = process.env) {
   if (env.RENDER !== 'true') return { hosted: false };
@@ -8,13 +9,13 @@ export function hostingConfig(env = process.env) {
   const username = env.APP_AUTH_USER;
   const password = env.APP_AUTH_PASSWORD;
   if (!publicDemo && (!username || username.includes(':') || !password || password.length < 24)) {
-    throw new Error('Render requires APP_AUTH_USER (without a colon) and APP_AUTH_PASSWORD (at least 24 characters).');
+    throw new ConfigurationError('For public access set APP_PUBLIC_DEMO=true exactly. Otherwise Render requires APP_AUTH_USER (without a colon) and APP_AUTH_PASSWORD (at least 24 characters).');
   }
   const origin = env.APP_ORIGIN || env.RENDER_EXTERNAL_URL;
   let url;
-  try { url = new URL(origin); } catch { throw new Error('Render requires a valid APP_ORIGIN or RENDER_EXTERNAL_URL.'); }
+  try { url = new URL(origin); } catch { throw new ConfigurationError('Render requires a valid APP_ORIGIN or RENDER_EXTERNAL_URL.'); }
   if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password) {
-    throw new Error('The public origin must be HTTPS without a path or trailing slash.');
+    throw new ConfigurationError('APP_ORIGIN or RENDER_EXTERNAL_URL must be an HTTPS origin without a path or trailing slash.');
   }
   return { hosted: true, publicDemo, origin, hostname: url.hostname, username, password };
 }
