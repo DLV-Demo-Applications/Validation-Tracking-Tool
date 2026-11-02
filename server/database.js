@@ -30,6 +30,9 @@ export function createDatabase(directory) {
   }
   const store = {
     db,
+    kind: 'SQLite',
+    health: () => { db.prepare('SELECT 1').get(); },
+    close: () => db.close(),
     settings() {
       const saved = JSON.parse(db.prepare('SELECT data FROM settings WHERE id=1').get().data);
       // Ignore retired application, tester, and source dropdown choices.
@@ -57,6 +60,33 @@ export function createDatabase(directory) {
       return result.changes ? this.get(id) : null;
     },
     remove: (id, version) => db.prepare('DELETE FROM records WHERE id=? AND version=?').run(id, version).changes,
+    attachmentsFor: (recordId) => db.prepare('SELECT * FROM attachments WHERE record_id=?').all(recordId),
+    attachment(fileId, recordId) {
+      return recordId === undefined
+        ? db.prepare('SELECT * FROM attachments WHERE id=?').get(fileId)
+        : db.prepare('SELECT * FROM attachments WHERE id=? AND record_id=?').get(fileId, recordId);
+    },
+    addAttachments(recordId, files) {
+      return this.transaction(() => {
+        for (const file of files) {
+          db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)')
+            .run(file.id, recordId, file.original_name, file.stored_name, file.size, file.created_at);
+        }
+      });
+    },
+    deleteAttachment: (fileId, recordId) => db.prepare('DELETE FROM attachments WHERE id=? AND record_id=?').run(fileId, recordId).changes,
+    removeWithAttachments(id, version) {
+      return this.transaction(() => {
+        const files = this.attachmentsFor(id);
+        return this.remove(id, version) ? files : null;
+      });
+    },
+    importRecords(records, settings) {
+      return this.transaction(() => {
+        this.saveSettings(settings);
+        return records.map((record) => this.create(record));
+      });
+    },
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');
       try { const result = fn(); db.exec('COMMIT'); return result; }

@@ -9,6 +9,20 @@ services:
     envVars:
       - key: APP_PUBLIC_DEMO
         value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSLMODE
+        value: verify-full
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET
+        value: validation-evidence
       - key: NODE_VERSION
         value: 24
       - key: NODE_ENV

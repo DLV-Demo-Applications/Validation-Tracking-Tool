@@ -4,12 +4,14 @@
 
 - **Frontend:** JavaScript, React 19, Vite, custom responsive CSS, Lucide icons.
 - **Backend:** JavaScript, Node.js 24+, Express 5 REST API.
-- **Database:** local SQLite using Node's built-in `node:sqlite`; prepared statements, WAL mode, transactions, optimistic concurrency.
+- **Database:** local SQLite using Node's built-in `node:sqlite`, or external PostgreSQL using `pg`; parameterized queries, transactions, optimistic concurrency.
 - **Excel:** ExcelJS reads the supplied workbook and exports the original 13 columns plus category, feature decision, and evidence filenames.
-- **Evidence:** Multer uploads (10 MB/file, 10 files/request), stored locally outside the web root; downloaded as attachments.
+- **Evidence:** Multer staging (10 MB/file, 10 files/request); local disk locally or external private S3-compatible storage when hosted. Downloads are proxied as attachments.
 - **Tests:** Node test runner + Supertest API tests; Playwright browser tests.
 
 No cloud service, login, telemetry, or external database is required. This is a trusted local prototype, bound to loopback by default. Do not expose it publicly without authentication, HTTPS, authorization, malware scanning, rate limits, and a backup/deployment strategy.
+
+For Render, external PostgreSQL and S3 are mandatory so restarts/redeploys do not erase data. `storageConfig` validates complete configuration and verified TLS, `postgresDatabase` implements the async record/metadata store, and `evidenceStorage` implements local/S3 file storage. No hosted SQLite fallback exists. `APP_PUBLIC_DEMO=true` intentionally enables shared unauthenticated CRUD/downloads; otherwise hosted credentials are required. HTTPS, host/origin checks, Helmet, and write throttling remain. See [RENDER.md](RENDER.md) for private provider configuration and backup limitations.
 
 ## Wireframe
 
@@ -54,6 +56,10 @@ ValidationTool/
 │   ├── index.js                      # API entry point
 │   ├── app.js                        # REST routes, files, Excel workflows
 │   ├── database.js                   # persistence and version checks
+│   ├── postgresDatabase.js           # external record/metadata persistence
+│   ├── evidenceStorage.js            # local/S3 file adapters
+│   ├── storageConfig.js              # external configuration and TLS validation
+│   ├── hosting.js                    # hosted public/protected access
 │   └── workbook.js                   # Excel mapping
 ├── tests/
 │   ├── api.test.js
@@ -83,6 +89,9 @@ The interface remains one page: the application title, the optional form, and sa
 5. Excel import checks mapped rows, then shows a simple browser confirmation of the record count and new dropdown choices before an atomic insert. Unsupported/invalid rows are reported without partially inserting records. Imports add records; they do not deduplicate or overwrite existing ones. Evidence files are not restored from the workbook.
 6. Export uses the supplied workbook as the base, removes annotation/example rows, writes records into the original columns, and appends the extra fields. Export respects the current search. Original template remains unchanged.
 7. New-record text drafts recover from browser localStorage after refresh; existing-record edits are not autosaved. Successful saves clear the new-record draft. Browser data is not a database backup.
+
+8. External-mode uploads write random server-generated keys to S3, atomically insert metadata, then remove local staging files. Upload failure rolls back metadata and attempts object cleanup. Record deletion atomically removes the record/metadata and then attempts S3 cleanup. Database and object storage do not share a distributed transaction: process crashes or remote cleanup failures can leave unreferenced objects, which require cautious reconciliation/backups. Original filenames never become object keys. Provider errors are sanitized before HTTP responses/logging.
+9. PostgreSQL uses namespaced `validation_*` tables and a locked durable high-water counter for concurrent ID/SR allocation, plus a unique SR constraint. Listing fetches rows and attachment metadata in two queries. Health reports `persistent=true` only for PostgreSQL plus S3 and checks database connectivity. Bucket access is checked during startup; credentials never reach the frontend.
 
 ## API
 

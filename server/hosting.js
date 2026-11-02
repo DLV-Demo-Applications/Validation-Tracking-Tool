@@ -19,14 +19,14 @@ export function hostingConfig(env = process.env) {
   return { hosted: true, publicDemo, origin, hostname: url.hostname, username, password };
 }
 
-export function protectHostedApp(app, config) {
+export function protectHostedApp(app, config, health) {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   // Render probes must not require credentials or a public Host header.
-  app.get('/api/health', (_req, res) => res.json({
+  app.get('/api/health', health || ((_req, res) => res.json({
     ok: true, database: 'SQLite', mode: 'temporary Render demo', temporary: true, publicDemo: config.publicDemo,
-  }));
+  })));
   app.use((req, res, next) => {
     // Render terminates TLS and supplies X-Forwarded-Proto.
     if (!req.secure) return res.status(403).json({ error: 'HTTPS is required.' });

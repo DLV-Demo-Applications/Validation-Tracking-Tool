@@ -21,7 +21,8 @@ test('server starts with local storage without external database configuration',
   const directory = mkdtempSync(path.join(tmpdir(), 'validation-studio-startup-'));
   const child = spawn(process.execPath, ['server/index.js'], {
     cwd: root,
-    env: { ...process.env, PORT: '0', DATA_DIR: directory, DATABASE_MODE: 'postgres', DATABASE_URL: 'unused' },
+    env: { ...process.env, PORT: '0', DATA_DIR: directory, RENDER: '', DATABASE_URL: '',
+      AWS_ENDPOINT_URL_S3: '', AWS_REGION: '', AWS_ACCESS_KEY_ID: '', AWS_SECRET_ACCESS_KEY: '', S3_BUCKET: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const closed = once(child, 'close');
@@ -48,4 +49,22 @@ test('server starts with local storage without external database configuration',
     await closed;
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('Render refuses missing durable storage without creating an ephemeral database or leaking credentials', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'validation-render-startup-'));
+  const result = spawnSync(process.execPath, ['server/index.js'], {
+    cwd: root, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, PORT: '0', DATA_DIR: directory, RENDER: 'true',
+      APP_PUBLIC_DEMO: 'true', RENDER_EXTERNAL_URL: 'https://validation.example', APP_ORIGIN: '',
+      DATABASE_URL: '', AWS_ENDPOINT_URL_S3: '', AWS_REGION: '', AWS_ACCESS_KEY_ID: '',
+      AWS_SECRET_ACCESS_KEY: 'must-not-be-logged', S3_BUCKET: '' },
+  });
+  try {
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /No temporary database fallback/);
+    assert.doesNotMatch(result.stdout + result.stderr, /must-not-be-logged/);
+    assert.equal(existsSync(path.join(directory, 'validation.sqlite')), false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

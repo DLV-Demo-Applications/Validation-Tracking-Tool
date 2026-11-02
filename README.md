@@ -16,7 +16,7 @@ A local JavaScript application that replaces manual entry in **Validation_Discus
 - Excel import checks the workbook and asks for confirmation before adding its records and new dropdown choices. Imports append records, never replace or deduplicate them.
 - Excel export uses the original 13 columns and appends category, feature decision, and evidence filenames. Export includes records matching the current search. Evidence file contents are not embedded in Excel.
 - Responsive mobile layout and locally bundled fonts.
-- SQLite persistence and conflict detection to prevent stale record updates/deletions.
+- SQLite locally or external PostgreSQL + S3 for durable hosting; conflict detection prevents stale record updates/deletions.
 
 ## Stack
 
@@ -24,9 +24,9 @@ A local JavaScript application that replaces manual entry in **Validation_Discus
 |---|---|
 | Frontend | JavaScript, React 19, Vite, custom CSS, Lucide icons |
 | Backend | JavaScript, Node.js 24+, Express 5 REST API |
-| Database | SQLite via built-in `node:sqlite` |
+| Database | SQLite via built-in `node:sqlite`, or external PostgreSQL via `pg` |
 | Excel | ExcelJS |
-| Evidence | Multer + local filesystem |
+| Evidence | Multer staging + local filesystem or private S3-compatible object storage |
 | Tests | Node test runner, Supertest, Playwright/Chromium |
 
 The **structure, wireframe, API routes, and template mapping** are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -57,9 +57,15 @@ VS Code also has a **Start Validation Studio** task for the built application.
 
 ### Local storage configuration
 
-No external database server, database URL, or credentials are required. PostgreSQL integration and its migration/test commands have been removed. Records still persist locally in SQLite; removing the external database does not remove local saved-record storage.
+No external database server, database URL, or credentials are required for local use. Without external settings, records persist in SQLite and evidence in the local uploads directory.
 
-The server reads optional `PORT` (default `3001`) and `DATA_DIR` (default the project's `data` directory) from the process environment. It no longer loads an environment file or uses PostgreSQL/TLS settings. The development proxy expects the default API port.
+The server reads `PORT` (default `3001`) and `DATA_DIR` (default the project's `data` directory) from the process environment. The development proxy expects the default API port. Private environment files must be loaded explicitly using Node's `--env-file` flag; they are not automatically loaded.
+
+### Persistent free Render hosting
+
+See [docs/RENDER.md](docs/RENDER.md). Render runs the free web service; an external PostgreSQL database stores records/settings/evidence metadata and a private S3-compatible bucket stores evidence contents. The same saved data survives refreshes, restarts and redeploys when both provider configurations remain unchanged. The public shared app requires no login, so anyone can edit/delete/download shared data. Never use confidential records.
+
+Render startup requires all external database/storage variables. It refuses to fall back to temporary SQLite, and the UI reports persistent storage only when both PostgreSQL and S3 are configured. Export/download the old ephemeral demo's records/evidence **before any deployment**; connecting new storage does not automatically migrate existing data. Free plans have quotas and policies, not a forever-storage guarantee.
 
 ## First use
 
@@ -79,9 +85,9 @@ The original template includes guidance in row 2 and auxiliary notes in later ro
 
 The application creates `data/validation.sqlite` and `data/uploads/` on first run. They are excluded from Git. To make a complete backup, **stop the application first**, then copy the entire `data` directory, including any SQLite WAL/SHM files if present. Restore while the app is stopped. Excel exports are reports, not a full database/evidence backup.
 
-This version is deliberately a **trusted local prototype without login**, matching the selected access mode. It binds to `127.0.0.1` and rejects non-local hostnames/cross-origin browser access. Colleagues on other computers cannot connect to it yet. Browser tabs on the same machine share saved server data; reload to pick up changes from another tab. Record version checks prevent silent overwrites, but settings use last-save-wins behavior. Evidence-list changes are not versioned.
+Local mode is a **trusted local prototype without login**. It binds to `127.0.0.1` and rejects non-local hostnames/cross-origin browser access. Render mode binds publicly with HTTPS/host/origin/header safeguards and the explicit public-demo or shared-password mode. Browser tabs and public visitors share server data; reload to pick up changes from another visitor. Record version checks prevent silent overwrites, but settings use last-save-wins behavior. Evidence-list changes are not versioned.
 
-**Do not expose it directly on a network or the internet.** A shared team deployment needs decisions about hosting and identity, followed by authentication/authorization, HTTPS, hardened headers, upload scanning, rate limits, pagination at the API, and an operational backup policy. No sensitive production data should be used in an unsecured prototype.
+**Do not expose local mode directly on a network or the internet.** Public mode is not private team authorization. A production team deployment still needs individual identity/authorization, upload scanning, stronger abuse prevention, pagination at the API, and an operational backup policy. No sensitive production data should be used in the public shared application.
 
 New-record drafts use browser localStorage and may contain your form text until saved or browser storage is cleared. Uploaded files are served as downloads, but are not malware-scanned. Import accepts `.xlsx` files up to 5 MB / 5,000 rows, with headers from the original template or an export. Use only trusted workbooks/files.
 
@@ -98,6 +104,8 @@ npm audit
 ```
 
 API tests and browser tests use isolated temporary databases, not your workspace data. Browser screenshots are generated in `test-results/`. Tests verify that the original workbook hash is unchanged.
+
+PostgreSQL integration tests create isolated temporary clusters when `initdb` and `pg_ctl` are available on PATH (otherwise they skip explicitly). S3 tests use a local protocol emulator, never a real cloud account. Integration coverage replaces the entire application staging directory and reopens the database and S3 clients to verify saved records and actual evidence bytes survive.
 
 ExcelJS's transitive `uuid` package is overridden to a patched 11.x release. ExcelJS uses only its CommonJS-compatible v4 export; Excel import/export tests cover compatibility.
 
